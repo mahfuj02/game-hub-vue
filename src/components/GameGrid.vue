@@ -5,28 +5,58 @@
       <GameCard v-for="game in games" :key="game.id" :game="game" />
     </div>
 
-    <div class="load-more-wrap">
-      <button
-        v-if="hasNextPage"
-        class="secondary-btn"
-        :disabled="isFetchingNextPage"
-        @click="fetchNextPage()"
-      >
-        {{ isFetchingNextPage ? 'Loading...' : 'Load more' }}
-      </button>
-      <p v-else-if="!isPending">No more games.</p>
-    </div>
+    <div ref="sentinelRef" class="scroll-sentinel" aria-hidden="true"></div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useGames } from '../composables/useGames';
 import GameCard from './GameCard.vue';
 
-const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = useGames();
+const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useGames();
+const sentinelRef = ref<HTMLElement | null>(null);
+let observer: IntersectionObserver | null = null;
 
 const games = computed(() =>
   data.value?.pages.flatMap((page) => page.results) || []
 );
+
+function tryFetchNext() {
+  if (!hasNextPage.value || isFetchingNextPage.value) return;
+  fetchNextPage();
+}
+
+function onWindowScroll() {
+  const fromBottom = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+  if (fromBottom < 700) {
+    tryFetchNext();
+  }
+}
+
+onMounted(() => {
+  observer = new IntersectionObserver(
+    (entries) => {
+      const [entry] = entries;
+      if (!entry.isIntersecting) return;
+      tryFetchNext();
+    },
+    {
+      root: null,
+      rootMargin: '700px 0px',
+      threshold: 0,
+    }
+  );
+
+  if (sentinelRef.value) {
+    observer.observe(sentinelRef.value);
+  }
+
+  window.addEventListener('scroll', onWindowScroll, { passive: true });
+});
+
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  window.removeEventListener('scroll', onWindowScroll);
+});
 </script>
